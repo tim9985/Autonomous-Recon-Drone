@@ -1,0 +1,5 @@
+# h_f91 (11-25 H 오답노트) — train_v12_f91 + 실기체 헛탐지 중심 창 410 × 2 (음성 202) · val = val_v12
+train: /home/se/JupyterLAB/Capstone/drone_yolo/configs/lists/train_h_f91.txt
+val: /home/se/JupyterLAB/Capstone/drone_yolo/configs/lists/val_v12.txt
+nc: 1
+names: ['person']

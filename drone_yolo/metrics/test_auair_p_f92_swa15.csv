@@ -1,0 +1,2 @@
+model,n_gt,AP50,recall@0.15,precision@0.15,fp_per_neg_frame
+p_f92_swa15,970,0.0747,0.1804,0.0654,1.18

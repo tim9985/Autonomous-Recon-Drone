@@ -27,3 +27,4 @@ test_kr_edge,"v12_f91_swa15,v12_f92_swa15,v12_f93_swa15",rtd_v12_f91,-0.0083,-0.
 test_kr_edge,"v12_f91_swa15,v12_f92_swa15,v12_f93_swa15",rtd_v12_f91_swa15,-0.0091,-0.0135,-0.0007,61,차이 있음
 test_kr_edge,"v12_f91_swa15,v12_f92_swa15,v12_f93_swa15",v12r90_f91_swa15,0.0033,-0.0002,0.0035,61,구분 안 됨
 test_kr_edge,"v12_f91_swa15,v12_f92_swa15,v12_f93_swa15",v12r90_f92_swa15,0.0032,-0.0002,0.0035,61,구분 안 됨
+test_kr_edge,"v12_f91_swa15,v12_f92_swa15,v12_f93_swa15",d1_f91_swa15,0.0032,-0.0002,0.0035,61,구분 안 됨

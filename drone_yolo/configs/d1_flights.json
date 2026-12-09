@@ -1,0 +1,14 @@
+{
+ "F984": {
+  "dir": "data/real_flight/1124/984e309a/labeled",
+  "place": "A",
+  "empty_ok": false,
+  "note": "운동장 1차 (11-23) · 8.8 분 · 누움 장면 포함"
+ },
+ "F52a": {
+  "dir": "data/real_flight/1124/52a4b1da/labeled",
+  "place": "B",
+  "empty_ok": true,
+  "note": "해질녘 코트 (11-24) · 사람 없음 (후보 전부 눈으로 판정) · 해질녘 3편 중 1편만 (음성 비율 · 운용은 낮)"
+ }
+}

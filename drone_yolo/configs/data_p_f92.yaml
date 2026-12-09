@@ -1,0 +1,5 @@
+# p_f92 (11-27 P) — train_v12_f92 + 실기체 A 양성 창 1106 × 3 (음성 창 없음) · val = val_v12
+train: /home/se/JupyterLAB/Capstone/drone_yolo/configs/lists/train_p_f92.txt
+val: /home/se/JupyterLAB/Capstone/drone_yolo/configs/lists/val_v12.txt
+nc: 1
+names: ['person']

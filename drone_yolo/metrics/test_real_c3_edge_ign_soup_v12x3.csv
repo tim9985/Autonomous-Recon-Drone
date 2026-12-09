@@ -1,0 +1,2 @@
+model,n_gt,AP50,recall@0.2,precision@0.2,fp_per_neg_frame
+soup_v12x3,172,0.7555,0.6628,0.9744,0.071

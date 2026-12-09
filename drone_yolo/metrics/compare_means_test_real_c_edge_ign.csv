@@ -1,0 +1,2 @@
+tag,base_group,model_group,diff,lo,hi,blocks,verdict
+test_real_c_edge_ign,"v12_f91_swa15,v12_f92_swa15,v12_f93_swa15",d1_f91_swa15,-0.0253,-0.0517,-0.0092,7,차이 있음

@@ -27,3 +27,4 @@ test_v2_edge_ign,"v12_f91_swa15,v12_f92_swa15,v12_f93_swa15",rtd_v12_f91,0.0089,
 test_v2_edge_ign,"v12_f91_swa15,v12_f92_swa15,v12_f93_swa15",rtd_v12_f91_swa15,0.0165,-0.0183,0.0469,72,구분 안 됨
 test_v2_edge_ign,"v12_f91_swa15,v12_f92_swa15,v12_f93_swa15",v12r90_f91_swa15,0.0216,0.0092,0.0371,72,차이 있음
 test_v2_edge_ign,"v12_f91_swa15,v12_f92_swa15,v12_f93_swa15",v12r90_f92_swa15,0.0047,-0.0071,0.0187,72,구분 안 됨
+test_v2_edge_ign,"v12_f91_swa15,v12_f92_swa15,v12_f93_swa15",d1_f91_swa15,0.0064,-0.0074,0.021,72,구분 안 됨

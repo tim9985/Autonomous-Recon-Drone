@@ -1,0 +1,224 @@
+From 50e55b37ec1201f29faa0f2557287bbea497d88e Mon Sep 17 00:00:00 2001
+From: Seoin Jung <timjjang0914@naver.com>
+Date: Wed, 25 Nov 2026 13:12:55 +0000
+Subject: [PATCH 2/2] =?UTF-8?q?=ED=83=90=EC=A7=80=202=EC=B0=A8=20=ED=99=95?=
+ =?UTF-8?q?=EC=9D=B8=20=EA=B7=B8=EB=A6=BC=EC=9E=90=20=EB=AA=A8=EB=93=9C=20?=
+ =?UTF-8?q?(GDINO=20+=20OWLv2=20+=20Qwen3-VL-2B=20=C2=B7=20=ED=8C=8C?=
+ =?UTF-8?q?=EC=9D=BC=EB=A7=8C)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- vision_core/det_verify.py: 후보마다 2초에 한 번 사람 확인 점수 → /scratch/det_verify/<run>/det_verify.jsonl · rank_hint (지우지 않음)
+- real_vision_worker: FIELD_DET_VERIFY=shadow 일 때 대기열에 넣기만 (실시간 경로 안 막음 · 넘치면 버림)
+- vision 이미지: transformers 5.17.0 · compose field-vision FIELD_DET_VERIFY (기본 끔)
+- 근거 obsidian _학습 큐 「11-25 F」 (사후 조합 · 실비행 그림자로 재고 켬)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_015gCUZJc4WNKF8e7mUKNebq
+---
+ server/app/real_vision_worker.py     |   6 ++
+ server/app/vision_core/det_verify.py | 129 +++++++++++++++++++++++++++
+ server/compose.yaml                  |   1 +
+ server/images/vision/Dockerfile      |   2 +
+ 4 files changed, 138 insertions(+)
+ create mode 100644 server/app/vision_core/det_verify.py
+
+diff --git a/server/app/real_vision_worker.py b/server/app/real_vision_worker.py
+index 1a69aae..b09bb31 100644
+--- a/server/app/real_vision_worker.py
++++ b/server/app/real_vision_worker.py
+@@ -18,11 +18,13 @@ from .real_camera_view import FIELD_DIAGONAL_FOV_DEG, camera_model, default_hori
+ from .vision_core.rt_color import make_colorer
+ from .vision_core.rt_geo import DemMissing, field_terrain
+ from .vision_core.rt_posture import PhysPosture, camera_depression
++from .vision_core.det_verify import DetShadow
+ 
+ LOG = logging.getLogger(__name__)
+ ENDPOINT = '/internal/v1/vision/field'
+ TERRAIN = None              # rt_geo.FieldTerrain (main 에서 · DEM 없으면 None = 평지)
+ POSTURE = os.environ.get('FIELD_POSTURE', '1') != '0'
++DET_SHADOW = None           # det_verify.DetShadow (FIELD_DET_VERIFY=shadow · 파일에만 · 관제 출력 그대로)
+ 
+ 
+ def active_detector(root):
+@@ -207,6 +209,8 @@ def poll(api, headers, detector, digest, profiler, mount, tracks=None):
+             LOG.warning('Field frame has no confirmed tracks: %s',exc)
+     if observations:
+         result['preview']=frame_preview(image)
++    if DET_SHADOW is not None and image is not None and observations:
++        DET_SHADOW.submit(job, image, observations)
+     response = api.post(ENDPOINT+'/'+job['frame']+'/complete', json=result, headers=headers)
+     if response.status_code != 409:
+         response.raise_for_status()
+@@ -223,6 +227,8 @@ def main():
+     LOG.info('Field color %s; ground %s; posture %s', getattr(profiler, 'name', 'rule-v0'),
+              TERRAIN.source if TERRAIN else 'flat AGL', 'phys-geom-v1' if POSTURE else 'off')
+     tracks=FieldTracks()
++    global DET_SHADOW
++    DET_SHADOW = DetShadow()
+     api, token = make_client()
+     hfov, pitch, yaw, mode = mount
+     field_of_view = f'horizontal {hfov:g}°' if hfov is not None else f'diagonal {FIELD_DIAGONAL_FOV_DEG:g}°'
+diff --git a/server/app/vision_core/det_verify.py b/server/app/vision_core/det_verify.py
+new file mode 100644
+index 0000000..f65c358
+--- /dev/null
++++ b/server/app/vision_core/det_verify.py
+@@ -0,0 +1,129 @@
++"""
++det_verify.py — 탐지 2차 확인 그림자 모드 (11-25 F · 비전) — 「사람 아닌 박스」 점수를 파일에만 남김 · 관제 출력은 그대로
++
++  점수   = 평균 (Grounding DINO base 크롭 재탐지 · OWLv2 base 크롭 재탐지 · Qwen3-VL-2B 「빨간 네모 안이 사람인가」 P(예))
++  문턱   0.135 (11-24 실기체 운동장에서 사람 잃음 ≤ 1 %) — 낮으면 rank_hint = "demote" (순위 낮추기 후보 · 지우지 않음)
++  시험   (학교 서버 3090) 헛 지움 / 사람 잃음 % — 실기체 C 22 / 0 · 도로 29 / 0 · 미끼 29 / 0.1 · 숲 53 / 0.4 · 한국 50 / 1.0 · 비스듬 2 / 0
++         AUROC 실기체 C 0.978 · 후보당 ≈ 163 ms · GPU ≈ 7.4 GB · ⚠ 결과 본 뒤 고른 조합 → 실비행 그림자로 다시 재고 켬 (obsidian `_학습 큐` 「11-25 F」)
++  켜기   FIELD_DET_VERIFY=shadow (기본 끔)
++  모델   FIELD_DET_VERIFY_PACK (기본 $INGEST_MODEL_DIR/det_verify) — gdino/ · owlv2/ · qwen3vl2b/ (HF 형식 · 오프라인)
++  출력   FIELD_DET_VERIFY_DIR (기본 /scratch/det_verify) — <run>/det_verify.jsonl {t, frame, candidate_id, bbox, conf, scores, score, rank_hint}
++  간격   후보마다 FIELD_DET_VERIFY_EVERY_S (기본 2 초) · 대기열 넘치면 버림 (실시간 경로 안 막음)
++  실패   모델 · 패키지가 없으면 로그 한 줄 남기고 꺼짐 (탐지는 계속)
++"""
++import json, logging, os, queue, threading, time
++from pathlib import Path
++
++import cv2
++import numpy as np
++
++LOG = logging.getLogger(__name__)
++TAU = 0.135
++
++
++def _iou(a, B):
++    if not len(B):
++        return np.zeros(0)
++    x1 = np.maximum(a[0], B[:, 0]); y1 = np.maximum(a[1], B[:, 1]); x2 = np.minimum(a[2], B[:, 2]); y2 = np.minimum(a[3], B[:, 3])
++    i = np.clip(x2 - x1, 0, None) * np.clip(y2 - y1, 0, None)
++    return i / ((a[2] - a[0]) * (a[3] - a[1]) + (B[:, 2] - B[:, 0]) * (B[:, 3] - B[:, 1]) - i + 1e-9)
++
++
++def _best(boxes, scores, b):
++    if not len(boxes):
++        return 0.0
++    cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
++    ok = (_iou(b, boxes) >= 0.3) | ((boxes[:, 0] <= cx) & (cx <= boxes[:, 2]) & (boxes[:, 1] <= cy) & (cy <= boxes[:, 3]))
++    return float(scores[ok].max()) if ok.any() else 0.0
++
++
++def context_crop(frame, box):
++    H, W = frame.shape[:2]; x1, y1, x2, y2 = box; cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
++    s = max(2.5 * max(x2 - x1, y2 - y1), 112); X1, Y1 = int(max(0, cx - s / 2)), int(max(0, cy - s / 2)); X2, Y2 = int(min(W, cx + s / 2)), int(min(H, cy + s / 2))
++    return frame[Y1:Y2, X1:X2].copy(), np.array([x1 - X1, y1 - Y1, x2 - X1, y2 - Y1], float)
++
++
++def _up(crop, b, side):
++    s = max(1.0, side / max(crop.shape[:2]))
++    return cv2.resize(crop, (int(crop.shape[1] * s), int(crop.shape[0] * s)), interpolation=cv2.INTER_CUBIC), b * s
++
++
++class Scorer:
++    """GDINO + OWLv2 + Qwen3-VL-2B 평균 — drone_yolo/det_verify_probe.py 와 같은 계산"""
++
++    def __init__(self, pack):
++        import torch
++        from PIL import Image
++        from transformers import (AutoModelForImageTextToText, AutoModelForZeroShotObjectDetection, AutoProcessor,
++                                  Owlv2ForObjectDetection)
++        self.t, self.Image = torch, Image; P = Path(pack)
++        self.gp = AutoProcessor.from_pretrained(P / "gdino"); self.gm = AutoModelForZeroShotObjectDetection.from_pretrained(P / "gdino", dtype=torch.float16).cuda().eval()
++        self.op = AutoProcessor.from_pretrained(P / "owlv2"); self.om = Owlv2ForObjectDetection.from_pretrained(P / "owlv2", dtype=torch.float16).cuda().eval()
++        self.qp = AutoProcessor.from_pretrained(P / "qwen3vl2b"); self.qm = AutoModelForImageTextToText.from_pretrained(P / "qwen3vl2b", dtype=torch.float16).cuda().eval()
++        tok = self.qp.tokenizer; self.yes = [tok.encode(w, add_special_tokens=False)[0] for w in ("yes", "Yes")]; self.no = [tok.encode(w, add_special_tokens=False)[0] for w in ("no", "No")]
++
++    def __call__(self, crop, b):
++        t, Image = self.t, self.Image
++        with t.no_grad():
++            big, bb = _up(crop, b, 448); im = Image.fromarray(cv2.cvtColor(big, cv2.COLOR_BGR2RGB))
++            inp = self.gp(images=im, text="person.", return_tensors="pt").to("cuda"); inp["pixel_values"] = inp["pixel_values"].half()
++            r = self.gp.post_process_grounded_object_detection(self.gm(**inp), inp.input_ids, threshold=0.05, text_threshold=0.05, target_sizes=[big.shape[:2]])[0]
++            g = _best(r["boxes"].float().cpu().numpy(), r["scores"].float().cpu().numpy(), bb)
++            inp = self.op(text=[["a photo of a person"]], images=im, return_tensors="pt").to("cuda"); inp["pixel_values"] = inp["pixel_values"].half()
++            r = self.op.post_process_grounded_object_detection(self.om(**inp), threshold=0.01, target_sizes=[(max(big.shape[:2]),) * 2])[0]
++            o = _best(r["boxes"].float().cpu().numpy(), r["scores"].float().cpu().numpy(), bb)
++            big, bb = _up(crop, b, 336); bb = bb.astype(int); im2 = big.copy()
++            cv2.rectangle(im2, (bb[0] - 2, bb[1] - 2), (bb[2] + 2, bb[3] + 2), (0, 0, 255), 2)
++            msg = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text":
++                   "This is a drone image. Is the object inside the red box a real human person (standing, walking, sitting, or lying down)? Answer only yes or no."}]}]
++            inp = self.qp(text=[self.qp.apply_chat_template(msg, add_generation_prompt=True)], images=[Image.fromarray(cv2.cvtColor(im2, cv2.COLOR_BGR2RGB))], return_tensors="pt").to("cuda")
++            lg = self.qm(**inp).logits[0, -1].float()
++            q = float(t.sigmoid(t.logsumexp(lg[self.yes], 0) - t.logsumexp(lg[self.no], 0)))
++        return {"gdino": round(g, 4), "owlv2": round(o, 4), "qwen": round(q, 4)}, round((g + o + q) / 3, 4)
++
++
++class DetShadow:
++    def __init__(self):
++        self.on = os.environ.get("FIELD_DET_VERIFY", "").lower() == "shadow"
++        self.ready, self.n, self.dropped, self.error = False, 0, 0, None
++        if not self.on:
++            return
++        mdir = os.environ.get("INGEST_MODEL_DIR", "/models")
++        self.pack = Path(os.environ.get("FIELD_DET_VERIFY_PACK", f"{mdir}/det_verify"))
++        self.out = Path(os.environ.get("FIELD_DET_VERIFY_DIR", "/scratch/det_verify"))
++        self.every = float(os.environ.get("FIELD_DET_VERIFY_EVERY_S", "2"))
++        self.q, self.last = queue.Queue(maxsize=64), {}
++        threading.Thread(target=self._run, daemon=True).start()
++
++    def submit(self, job, frame, observations):
++        """실시간 경로에서 부름 — 복사해 대기열에 넣기만 (가득 차면 버림)"""
++        if not self.on or frame is None or self.error:
++            return
++        now = time.monotonic(); key0 = str(job.get("run") or "run")
++        for ob in observations:
++            k = (key0, ob.get("candidate_id") or tuple(round(v / 40) for v in ob["bbox"]))
++            if now - self.last.get(k, -1e9) < self.every:
++                continue
++            self.last[k] = now
++            crop, b = context_crop(frame, ob["bbox"])
++            try:
++                self.q.put_nowait((key0, job.get("frame"), job.get("captured_at"), ob.get("candidate_id"), ob["bbox"], ob["confidence"], crop, b))
++            except queue.Full:
++                self.dropped += 1
++
++    def _run(self):
++        try:
++            sc = Scorer(self.pack); self.ready = True; LOG.info("det_verify shadow ready (%s)", self.pack)
++        except Exception as e:                                   # 모델 · 패키지 없음 → 끔 (탐지는 계속)
++            self.error = f"{type(e).__name__}: {e}"[:200]; LOG.warning("det_verify off: %s", self.error); return
++        while True:
++            run, frame_id, t, cid, bbox, conf, crop, b = self.q.get()
++            try:
++                scores, s = sc(crop, b)
++                d = self.out / run; d.mkdir(parents=True, exist_ok=True)
++                with open(d / "det_verify.jsonl", "a") as f:
++                    f.write(json.dumps({"t": t, "frame": frame_id, "candidate_id": cid, "bbox": [round(v, 1) for v in bbox], "conf": round(conf, 4),
++                                        "scores": scores, "score": s, "rank_hint": "demote" if s < TAU else "keep"}) + "\n")
++                self.n += 1
++            except Exception as e:
++                LOG.warning("det_verify item failed: %s", e)
+diff --git a/server/compose.yaml b/server/compose.yaml
+index ae51102..fabd51e 100644
+--- a/server/compose.yaml
++++ b/server/compose.yaml
+@@ -866,6 +866,7 @@ services:
+       FIELD_CAMERA_PITCH_DEG: ${FIELD_CAMERA_PITCH_DEG:--45}
+       FIELD_CAMERA_YAW_OFFSET_DEG: ${FIELD_CAMERA_YAW_OFFSET_DEG:-0}
+       VISION_DEM_DIR: /dem
++      FIELD_DET_VERIFY: ${FIELD_DET_VERIFY:-}            # shadow 이면 탐지 2차 확인 (파일만) · 기본 끔
+     profiles: [gpu, field-gpu]
+   web:
+     cap_drop:
+diff --git a/server/images/vision/Dockerfile b/server/images/vision/Dockerfile
+index 432beaf..02c99df 100644
+--- a/server/images/vision/Dockerfile
++++ b/server/images/vision/Dockerfile
+@@ -3,5 +3,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+ RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 libgomp1 libgl1 libglib2.0-0 && rm -rf /var/lib/apt/lists/*
+ RUN python -m pip install --no-cache-dir ultralytics==8.4.102 lap==0.5.12 tensorrt-cu12==11.3.0.99 rasterio==1.4.3 pyproj==3.7.0 httpx==0.28.1 'cryptography>=44' 'psycopg[binary]>=3.2,<4' \
+  && python -c "import torch, torchvision, tensorrt, rasterio, ultralytics; assert torch.__version__.split('+')[0]=='2.8.0' and tensorrt.__version__=='11.3.0.99'"
++# 11-25 탐지 2차 확인 그림자 (vision_core/det_verify.py · FIELD_DET_VERIFY=shadow) — 시험 판 transformers 5.17.0 · 없으면 그림자만 꺼짐
++RUN python -m pip install --no-cache-dir transformers==5.17.0 && python -c "import transformers, torch; assert torch.__version__.split('+')[0]=='2.8.0'"
+ WORKDIR /workspace
+ 
+-- 
+2.43.0
+

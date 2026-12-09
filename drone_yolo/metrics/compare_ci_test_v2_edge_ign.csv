@@ -10,3 +10,4 @@ test_v2_edge_ign,v12_f91_swa,v12_f91e60_swa,-0.0187,-0.0405,-0.0054,72,차이 �
 test_v2_edge_ign,v12_f91_swa,v12ly_swa,-0.0063,-0.0258,0.0103,72,구분 안 됨
 test_v2_edge_ign,v12_f91_swa,v12cp_swa,-0.049,-0.0725,-0.0257,72,차이 있음
 test_v2_edge_ign,v12_f91_swa,v12el_swa,-0.0191,-0.039,-0.0012,72,차이 있음
+test_v2_edge_ign,v12_f91_swa,v12_f91_swa15,0.0036,-0.0065,0.0117,72,구분 안 됨
