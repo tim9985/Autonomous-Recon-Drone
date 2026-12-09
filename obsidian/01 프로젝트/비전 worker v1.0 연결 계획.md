@@ -1,8 +1,11 @@
 ---
 tags: [프로젝트, 규격, 비전, 연동, 계획]
 날짜: 2026-10-06
-상태: ⏸ 보류 (10-06 · 사용자 — 자세 판별 끝난 뒤) · 막힌 것 2개 (통합 담당 확인)
+상태: 종료 — worker 1.0 ~ 1.4 배포 · 실기체 worker 인계 병합 (11-25)
+갱신: 2026-12-09
 ---
+
+> [!note] 12-09 최종 — → [[11.24~25 실기체 D1 · 비전 인계 · KEF]] · 전체 → [[최종 회고 - 시도 · 결과 · 한계 (12-09)]]
 
 > [!summary] 결정판 **vision-ingest/1.0** (10-06 · 통합 담당) 에 맞춰 worker 를 고친다
 > - 원문: `drone_yolo/deploy/vision_worker/schema/vision_backend_handoff_v1.0.md` · `openapi-vision.json` · 백엔드 코드 `drone_backend/real.py` 로 실제 동작 확인
